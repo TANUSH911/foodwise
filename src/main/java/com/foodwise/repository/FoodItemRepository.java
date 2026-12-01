@@ -28,16 +28,14 @@ public interface FoodItemRepository extends JpaRepository<FoodItem, Long> {
     @Query("select sum(f.price) from FoodItem f where f.status = :status and f.statusDate >= :from")
     BigDecimal sumPriceByStatusSince(@Param("status") ItemStatus status, @Param("from") LocalDate from);
 
-    /** Count and cost per month, e.g. SELECT YEAR(status_date), MONTH(status_date), COUNT(*), SUM(price) ... GROUP BY 1, 2 */
-    @Query("""
-            select new com.foodwise.repository.MonthlyWaste(
-                year(f.statusDate), month(f.statusDate), count(f), sum(f.price))
-            from FoodItem f
-            where f.status = :status and f.statusDate >= :from
-            group by year(f.statusDate), month(f.statusDate)
-            order by year(f.statusDate), month(f.statusDate)
-            """)
-    List<MonthlyWaste> monthlyTotals(@Param("status") ItemStatus status, @Param("from") LocalDate from);
+    /** Wasted items and cost per month from the SQL view v_monthly_waste (V5), from {@code fromYearMonth} (e.g. 202606) on. */
+    @Query(value = """
+            SELECT waste_year, waste_month, items_wasted, money_wasted
+            FROM v_monthly_waste
+            WHERE waste_year * 100 + waste_month >= :fromYearMonth
+            ORDER BY waste_year, waste_month
+            """, nativeQuery = true)
+    List<MonthlyWaste> monthlyWaste(@Param("fromYearMonth") int fromYearMonth);
 
     @Query("""
             select new com.foodwise.repository.CategoryWaste(f.category, count(f), sum(f.price))

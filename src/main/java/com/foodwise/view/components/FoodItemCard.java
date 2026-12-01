@@ -3,64 +3,58 @@ package com.foodwise.view.components;
 import com.foodwise.entity.FoodItem;
 import com.foodwise.entity.Urgency;
 import com.foodwise.service.Formats;
-import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.button.Button;
-import com.vaadin.flow.component.button.ButtonVariant;
-import com.vaadin.flow.component.html.Div;
-import com.vaadin.flow.component.html.Span;
+import javafx.geometry.Pos;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
+import javafx.scene.text.FontWeight;
 
 import java.time.LocalDate;
 import java.util.function.Consumer;
 
-/** Colour-coded pantry item card with Eaten / Wasted / Edit / Delete actions. */
-public class FoodItemCard extends Div {
+/** Pantry item card coloured by urgency, with Eaten / Wasted / Edit / Delete actions. */
+public class FoodItemCard extends VBox {
 
-    /** Callbacks for the card's buttons. A null edit/delete hides that button. */
+    /** Callbacks for the card's buttons. */
     public record Actions(Consumer<FoodItem> consumed, Consumer<FoodItem> wasted,
                           Consumer<FoodItem> edit, Consumer<FoodItem> delete) {
     }
 
     public FoodItemCard(FoodItem item, LocalDate today, Actions actions) {
+        super(14);
         Urgency urgency = item.urgency(today);
-        addClassNames("fw-card", "fw-item", urgency.cssClass());
+        String name = item.getName();
 
-        Div avatar = new Div(Ui.categoryIcon(item.getCategory()));
-        avatar.addClassName("fw-avatar");
-        Span name = new Span(item.getName());
-        name.addClassName("fw-item-name");
-        Span meta = new Span(Formats.quantity(item) + " · " + item.getCategory().getLabel());
-        meta.addClassName("fw-item-meta");
-        Div text = new Div(name, meta);
-        text.addClassName("fw-item-text");
-        Div main = new Div(avatar, text, Ui.urgencyBadge(urgency));
-        main.addClassName("fw-item-main");
+        VBox text = new VBox(2, Ui.text(name, Theme.TEXT_M, FontWeight.BOLD, Theme.INK),
+                Ui.muted(Formats.quantity(item) + " · " + item.getCategory().getLabel()));
+        HBox.setHgrow(text, Priority.ALWAYS);
+        HBox top = new HBox(12, Ui.avatar(Ui.categoryIcon(item.getCategory(), 20, Theme.textColor(urgency)), 44,
+                Theme.softColor(urgency)), text, Ui.urgencyBadge(urgency));
+        top.setAlignment(Pos.TOP_LEFT);
 
-        Span expiry = new Span(Ui.icon("clock", "s"), new Span(Urgency.describe(item.daysLeft(today))));
-        expiry.addClassName("fw-item-expiry");
-        Div buttons = new Div();
-        buttons.addClassName("fw-item-actions");
-        buttons.add(button("Eaten", "check", "Mark " + item.getName() + " as eaten", () -> actions.consumed().accept(item)));
-        buttons.add(button("Wasted", "trash-2", "Mark " + item.getName() + " as wasted", () -> actions.wasted().accept(item)));
-        if (actions.edit() != null) {
-            buttons.add(button(null, "pencil", "Edit " + item.getName(), () -> actions.edit().accept(item)));
-        }
-        if (actions.delete() != null) {
-            buttons.add(button(null, "x", "Delete " + item.getName(), () -> actions.delete().accept(item)));
-        }
-        Div foot = new Div(expiry, buttons);
-        foot.addClassName("fw-item-foot");
+        HBox expiry = new HBox(6, Ui.icon("clock", 16, Theme.textColor(urgency)),
+                Ui.text(Urgency.describe(item.daysLeft(today)), Theme.TEXT_S, FontWeight.BOLD, Theme.textColor(urgency)));
+        expiry.setAlignment(Pos.CENTER_LEFT);
 
-        add(main, foot);
+        HBox buttons = new HBox(4,
+                withLabel(Ui.ghost("Eaten", "check", () -> actions.consumed().accept(item)), "Mark " + name + " as eaten"),
+                withLabel(Ui.ghost("Wasted", "trash-2", () -> actions.wasted().accept(item)), "Mark " + name + " as wasted"),
+                Ui.spacer(),
+                Ui.iconButton("pencil", "Edit " + name, () -> actions.edit().accept(item)),
+                Ui.iconButton("x", "Delete " + name, () -> actions.delete().accept(item)));
+        buttons.setAlignment(Pos.CENTER_LEFT);
+
+        getChildren().addAll(top, expiry, buttons);
+        setPadding(new javafx.geometry.Insets(18, 14, 10, 18));
+        setBackground(Theme.fill(Theme.SURFACE, Theme.RADIUS_L));
+        setBorder(Theme.border(urgency == Urgency.FRESH ? Theme.LINE : Theme.softColor(urgency), Theme.RADIUS_L, 2));
+        setEffect(Theme.shadow());
     }
 
-    static Button button(String text, String iconName, String ariaLabel, Runnable onClick) {
-        Button button = new Button(text, (Component) Ui.icon(iconName, "s"), e -> onClick.run());
-        button.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
-        button.setAriaLabel(ariaLabel);
-        button.setTooltipText(ariaLabel);
-        if (text == null) {
-            button.addThemeVariants(ButtonVariant.LUMO_ICON);
-        }
+    private static javafx.scene.control.Button withLabel(javafx.scene.control.Button button, String label) {
+        button.setAccessibleText(label);
+        button.setTooltip(new javafx.scene.control.Tooltip(label));
+        button.setPadding(new javafx.geometry.Insets(0, 12, 0, 10));
         return button;
     }
 }

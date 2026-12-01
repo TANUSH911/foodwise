@@ -11,19 +11,21 @@ import com.foodwise.service.RecipeService;
 import com.foodwise.service.StatsService;
 import com.foodwise.service.WasteStats;
 import com.foodwise.view.components.RecipeCard;
-import com.foodwise.view.components.RecipeDetailDialog;
+import com.foodwise.view.components.Theme;
 import com.foodwise.view.components.Ui;
-import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.button.Button;
-import com.vaadin.flow.component.button.ButtonVariant;
-import com.vaadin.flow.component.html.Div;
-import com.vaadin.flow.component.html.H1;
-import com.vaadin.flow.component.html.H2;
-import com.vaadin.flow.component.html.Paragraph;
-import com.vaadin.flow.component.html.Span;
-import com.vaadin.flow.router.PageTitle;
-import com.vaadin.flow.router.Route;
-import com.vaadin.flow.router.RouterLink;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.AccessibleRole;
+import javafx.scene.Node;
+import javafx.scene.control.Label;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Pane;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
+import javafx.scene.layout.TilePane;
+import javafx.scene.layout.VBox;
+import javafx.scene.shape.Rectangle;
+import javafx.scene.text.FontWeight;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -31,9 +33,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /** Home screen: freshness gauge, summary cards, "Use these first" and recipe picks. */
-@Route(value = "", layout = MainLayout.class)
-@PageTitle("Dashboard · FoodWise")
-public class DashboardView extends Div implements Refreshable {
+public class DashboardView extends Screen {
 
     private static final int GAUGE_SEGMENTS = 11;
 
@@ -42,18 +42,18 @@ public class DashboardView extends Div implements Refreshable {
     private final RecipeService recipes;
     private final StatsService stats;
 
-    public DashboardView(FoodItemService foodItems, PriorityService priority, RecipeService recipes, StatsService stats) {
+    public DashboardView(MainLayout shell, FoodItemService foodItems, PriorityService priority,
+                         RecipeService recipes, StatsService stats) {
+        super(shell);
         this.foodItems = foodItems;
         this.priority = priority;
         this.recipes = recipes;
         this.stats = stats;
-        addClassName("fw-page");
         refresh();
     }
 
     @Override
     public void refresh() {
-        removeAll();
         LocalDate today = LocalDate.now();
         List<FoodItem> active = foodItems.findActive();
         WasteStats waste = stats.wasteStats(today);
@@ -62,147 +62,111 @@ public class DashboardView extends Div implements Refreshable {
                 .filter(i -> i.urgency(today) == Urgency.USE_TODAY || i.urgency(today) == Urgency.USE_SOON).count();
         long fresh = active.stream().filter(i -> i.urgency(today) == Urgency.FRESH).count();
 
-        Paragraph eyebrow = new Paragraph(greeting() + " · " + today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")));
-        eyebrow.addClassName("fw-eyebrow");
-        Div head = new Div(new Div(eyebrow, new H1("Your kitchen today")));
-        head.addClassName("fw-page-head");
+        Label eyebrow = Ui.text(greeting() + ", " + shell.user().getDisplayName() + " · "
+                + today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")), Theme.TEXT_S, FontWeight.BOLD, Theme.ACCENT_TEXT);
+        VBox head = new VBox(4, eyebrow, Ui.title("Your kitchen today"));
 
-        Div statCards = new Div(
+        HBox statCards = new HBox(12,
                 Ui.statCard("clock", String.valueOf(expiringSoon), "Expiring in " + Urgency.SOON_DAYS + " days"),
                 Ui.statCard("trash-2", String.valueOf(expired), "Already expired"),
                 Ui.statCard("chart-column", Formats.money(waste.costThisMonth()), "Wasted this month"));
-        statCards.addClassName("fw-stats");
 
-        Div left = new Div(gauge(fresh, active.size(), expiringSoon), statCards);
-        left.addClassName("fw-stack");
+        VBox left = new VBox(16, gauge(fresh, active.size(), expiringSoon), statCards);
+        left.setPrefWidth(400);
+        left.setMinWidth(360);
+        VBox right = useFirst(today, active);
+        HBox.setHgrow(right, Priority.ALWAYS);
+        HBox dash = new HBox(24, left, right);
 
-        Div dash = new Div(left, useFirst(today, active));
-        dash.addClassName("fw-dash");
-
-        add(head, dash, recipePicks(today));
+        getChildren().setAll(head, dash, recipePicks(today));
     }
 
     /** Segmented half-circle: share of pantry items that are still fresh. */
-    private Component gauge(long fresh, int total, long expiringSoon) {
+    private VBox gauge(long fresh, int total, long expiringSoon) {
         int percent = total == 0 ? 100 : Math.round(100f * fresh / total);
         int on = Math.round(GAUGE_SEGMENTS * percent / 100f);
-        Div gauge = new Div();
-        gauge.addClassName("fw-gauge");
-        gauge.getElement().setAttribute("role", "img");
-        gauge.getElement().setAttribute("aria-label", percent + "% of your pantry is fresh");
+        double radius = 110;
+        double cx = 150;
+        double cy = 140;
+        Pane arc = new Pane();
+        arc.setMinSize(300, 160);
+        arc.setMaxSize(300, 160);
         for (int i = 0; i < GAUGE_SEGMENTS; i++) {
             double angle = -90 + i * (180.0 / (GAUGE_SEGMENTS - 1));
-            Div seg = new Div();
-            seg.addClassName("fw-gauge-seg");
-            if (i < on) seg.addClassName("on");
-            seg.getStyle().set("--a", angle + "deg"); // geometry in styles.css (.fw-gauge-seg)
-            gauge.add(seg);
+            double rad = Math.toRadians(angle);
+            Rectangle segment = new Rectangle(14, 34);
+            segment.setArcWidth(14);
+            segment.setArcHeight(14);
+            segment.setX(cx + radius * Math.sin(rad) - 7);
+            segment.setY(cy - radius * Math.cos(rad) - 17);
+            segment.setRotate(angle);
+            segment.setFill(i < on ? Theme.ACCENT : Theme.SURFACE_2);
+            arc.getChildren().add(segment);
         }
-        Span value = new Span(percent + "%");
-        value.addClassName("fw-gauge-value");
-        Span label = new Span(fresh + " of " + total + " items fresh");
-        label.addClassName("fw-gauge-label");
-        Div center = new Div(Ui.icon("leaf", "s"), value, label);
-        center.addClassName("fw-gauge-center");
-        center.getElement().setAttribute("aria-hidden", "true");
-        gauge.add(center);
+        VBox center = new VBox(0, Ui.icon("leaf", 20, Theme.ACCENT_TEXT),
+                Ui.text(percent + "%", Theme.TEXT_XXL + 4, FontWeight.BOLD, Theme.INK),
+                Ui.muted(fresh + " of " + total + " items fresh"));
+        center.setAlignment(Pos.BOTTOM_CENTER);
+        center.setMaxSize(VBox.USE_PREF_SIZE, VBox.USE_PREF_SIZE);
+        StackPane gauge = new StackPane(arc, center);
+        StackPane.setAlignment(center, Pos.BOTTOM_CENTER);
+        gauge.setAccessibleRole(AccessibleRole.TEXT);
+        gauge.setAccessibleText(percent + "% of your pantry is fresh: " + fresh + " of " + total + " items");
 
-        Span note = new Span(expiringSoon == 0 ? "Nothing urgent. Nice!" : expiringSoon + " item(s) need eating soon");
-        note.addClassName("fw-gauge-note");
-        Div card = Ui.card(gauge, note);
-        card.addClassName("fw-gauge-card");
+        Label note = Ui.text(expiringSoon == 0 ? "Nothing urgent. Nice!" : expiringSoon + " item(s) need eating soon",
+                Theme.TEXT_M - 1, FontWeight.BOLD, expiringSoon == 0 ? Theme.textColor(Urgency.FRESH) : Theme.ACCENT_TEXT);
+        VBox card = Ui.card(Ui.heading("Pantry freshness"), gauge, note);
+        card.setAlignment(Pos.TOP_CENTER);
         return card;
     }
 
-    /** Unique feature: the top 5 items to eat first, with a reason each. */
-    private Component useFirst(LocalDate today, List<FoodItem> active) {
+    /** The top 5 items to eat first, with a reason each. */
+    private VBox useFirst(LocalDate today, List<FoodItem> active) {
         List<PriorityItem> top = priority.eatFirst(active, today, 5);
-        H2 title = new H2("Use these first");
-        Span count = new Span(String.valueOf(top.size()));
-        count.addClassName("fw-count-pill");
-        title.add(count);
-        Div header = new Div(title, new RouterLink("See pantry", PantryView.class));
-        header.addClassName("fw-section-head");
-
-        Div list = new Div();
-        list.addClassName("fw-stack");
-        list.getStyle().set("gap", "10px");
+        HBox header = sectionHeader(Ui.heading("Use these first"),
+                Ui.pill(String.valueOf(top.size()), Theme.ACCENT_SOFT, Theme.ACCENT_TEXT),
+                Ui.spacer(), Ui.link("See pantry", () -> shell.navigate(MainLayout.Page.PANTRY)));
+        VBox list = new VBox(10);
         if (top.isEmpty()) {
-            list.add(Ui.emptyState("refrigerator", "Your pantry is empty", "Add food with the + button to get started."));
+            list.getChildren().add(Ui.emptyState("refrigerator", "Your pantry is empty", "Add food with the + button to get started."));
         }
         int rank = 1;
         for (PriorityItem p : top) {
-            list.add(priorityRow(rank++, p, today));
+            list.getChildren().add(priorityRow(rank++, p, today));
         }
-        Div section = new Div(header, list);
-        section.addClassName("fw-stack");
-        return section;
+        return new VBox(14, header, list);
     }
 
-    private Component priorityRow(int rank, PriorityItem p, LocalDate today) {
+    private HBox priorityRow(int rank, PriorityItem p, LocalDate today) {
         FoodItem item = p.item();
-        Span rankBadge = new Span(String.valueOf(rank));
-        rankBadge.addClassName("fw-rank");
-        Div avatar = new Div(Ui.categoryIcon(item.getCategory()));
-        avatar.addClassName("fw-avatar");
-        Span name = new Span(item.getName());
-        name.addClassName("fw-item-name");
-        Span reason = new Span(p.reason());
-        reason.addClassName("fw-item-meta");
-        Div text = new Div(name, reason);
-        text.addClassName("fw-item-text");
-
-        Button eaten = iconButton("check", "Mark " + item.getName() + " as eaten", () -> {
-            foodItems.markConsumed(item);
-            undoable(item.getName() + " marked as eaten", List.of(item));
-        });
-        Button wasted = iconButton("trash-2", "Mark " + item.getName() + " as wasted", () -> {
-            foodItems.markWasted(item);
-            undoable(item.getName() + " marked as wasted", List.of(item));
-        });
-        Div actions = new Div(Ui.urgencyBadge(item.urgency(today)), eaten, wasted);
-        actions.addClassName("fw-item-actions");
-        actions.getStyle().set("align-items", "center");
-
-        Div row = new Div(rankBadge, avatar, text, actions);
-        row.addClassNames("fw-card", "fw-priority");
+        Urgency urgency = item.urgency(today);
+        Label rankBadge = Ui.text(String.valueOf(rank), Theme.TEXT_S, FontWeight.BOLD, Theme.INK_2);
+        rankBadge.setMinWidth(16);
+        Node avatar = Ui.avatar(Ui.categoryIcon(item.getCategory(), 20, Theme.textColor(urgency)), 40, Theme.softColor(urgency));
+        VBox text = new VBox(2, Ui.text(item.getName(), Theme.TEXT_M, FontWeight.BOLD, Theme.INK), Ui.muted(p.reason()));
+        HBox.setHgrow(text, Priority.ALWAYS);
+        HBox row = new HBox(12, rankBadge, avatar, text, Ui.urgencyBadge(urgency),
+                Ui.iconButton("check", "Mark " + item.getName() + " as eaten", () -> shell.markEaten(item)),
+                Ui.iconButton("trash-2", "Mark " + item.getName() + " as wasted", () -> shell.markWasted(item)));
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setPadding(new Insets(10, 10, 10, 18));
+        row.setBackground(Theme.fill(Theme.SURFACE, Theme.RADIUS_M));
+        row.setBorder(Theme.border(Theme.LINE, Theme.RADIUS_M, 1));
         return row;
     }
 
-    private void undoable(String message, List<FoodItem> items) {
-        refresh();
-        Ui.undoToast(message, () -> {
-            foodItems.restore(items);
-            refresh();
-        });
-    }
-
-    private static Button iconButton(String icon, String label, Runnable action) {
-        Button button = new Button(Ui.icon(icon, "s"), e -> action.run());
-        button.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON);
-        button.setAriaLabel(label);
-        button.setTooltipText(label);
-        return button;
-    }
-
-    private Component recipePicks(LocalDate today) {
+    private VBox recipePicks(LocalDate today) {
         List<RecipeMatch> picks = recipes.suggest(today).stream().filter(RecipeMatch::usesPantry).limit(3).toList();
-        H2 title = new H2("Cook before it spoils");
-        Div header = new Div(title, new RouterLink("All recipes", RecipesView.class));
-        header.addClassName("fw-section-head");
-        Div grid = new Div();
-        grid.addClassName("fw-card-grid");
-        for (RecipeMatch match : picks) {
-            grid.add(new RecipeCard(match, () -> new RecipeDetailDialog(match, today, () -> {
-                recipes.cook(match);
-                undoable("Enjoy! " + match.usedItems().size() + " item(s) marked as eaten", match.usedItems());
-            }).open()));
+        HBox header = sectionHeader(Ui.heading("Cook before it spoils"), Ui.spacer(),
+                Ui.link("All recipes", () -> shell.navigate(MainLayout.Page.RECIPES)));
+        if (picks.isEmpty()) {
+            return new VBox(14, header, Ui.emptyState("chef-hat", "No matches yet", "Add a few ingredients and we'll suggest recipes."));
         }
-        Div section = new Div(header, picks.isEmpty()
-                ? Ui.emptyState("chef-hat", "No matches yet", "Add a few ingredients and we'll suggest recipes.")
-                : grid);
-        section.addClassName("fw-stack");
-        return section;
+        TilePane grid = Ui.grid(280);
+        for (RecipeMatch match : picks) {
+            grid.getChildren().add(new RecipeCard(match, () -> shell.openRecipe(match)));
+        }
+        return new VBox(14, header, grid);
     }
 
     private static String greeting() {

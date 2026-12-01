@@ -1,9 +1,12 @@
 package com.foodwise.service;
 
+import com.foodwise.entity.CookLog;
 import com.foodwise.entity.FoodItem;
 import com.foodwise.entity.Recipe;
 import com.foodwise.entity.RecipeIngredient;
 import com.foodwise.entity.Urgency;
+import com.foodwise.repository.CookLogRepository;
+import com.foodwise.repository.FoodItemRepository;
 import com.foodwise.repository.RecipeRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,10 +26,15 @@ public class RecipeService {
 
     private final RecipeRepository recipes;
     private final FoodItemService foodItems;
+    private final FoodItemRepository foodItemRepository;
+    private final CookLogRepository cookLogs;
 
-    public RecipeService(RecipeRepository recipes, FoodItemService foodItems) {
+    public RecipeService(RecipeRepository recipes, FoodItemService foodItems,
+                         FoodItemRepository foodItemRepository, CookLogRepository cookLogs) {
         this.recipes = recipes;
         this.foodItems = foodItems;
+        this.foodItemRepository = foodItemRepository;
+        this.cookLogs = cookLogs;
     }
 
     /** All recipes scored against the active pantry, best first. */
@@ -71,13 +79,19 @@ public class RecipeService {
         return new RecipeMatch(recipe, List.copyOf(used), List.copyOf(missing), expiring, score);
     }
 
-    /** "Cook this": every pantry item the recipe uses is marked consumed. */
-    public void cook(RecipeMatch match) {
+    /** "Cook this": marks every pantry item the recipe uses as consumed and records it in cook_log. */
+    @Transactional
+    public CookLog cook(RecipeMatch match, LocalDate today) {
         foodItems.markConsumed(match.usedItems());
+        CookLog log = new CookLog(recipes.getReferenceById(match.recipe().getId()), today);
+        match.usedItems().forEach(item -> log.getItems().add(foodItemRepository.getReferenceById(item.getId())));
+        return cookLogs.save(log);
     }
 
-    /** Undo for {@link #cook(RecipeMatch)}. */
-    public void uncook(RecipeMatch match) {
-        foodItems.restore(match.usedItems());
+    /** Undo for {@link #cook(RecipeMatch, LocalDate)}: items go back to the pantry and the log row is removed. */
+    @Transactional
+    public void uncook(CookLog log) {
+        foodItems.restore(log.getItems());
+        cookLogs.deleteById(log.getId());
     }
 }

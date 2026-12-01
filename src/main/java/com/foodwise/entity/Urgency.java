@@ -26,11 +26,6 @@ public enum Urgency {
         return label;
     }
 
-    /** CSS class used by the theme, e.g. "urgency-use-soon". */
-    public String cssClass() {
-        return "urgency-" + name().toLowerCase().replace('_', '-');
-    }
-
     public static long daysLeft(LocalDate expiryDate, LocalDate today) {
         return ChronoUnit.DAYS.between(today, expiryDate);
     }

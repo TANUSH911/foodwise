@@ -4,11 +4,8 @@ target/
 # Local H2 database files (recreated automatically on first run)
 data/
 
-# Vaadin / Node generated files
-node_modules/
-src/main/frontend/generated/
-vite.generated.ts
-src/main/bundles/
+# Packaged desktop app (build-windows.bat / jpackage)
+dist/
 
 # IDE / OS
 .idea/

@@ -37,7 +37,8 @@ public class StatsService {
                 cost == null ? BigDecimal.ZERO : cost,
                 repository.countByStatus(ItemStatus.CONSUMED),
                 repository.countByStatus(ItemStatus.WASTED),
-                fillMissingMonths(repository.monthlyTotals(ItemStatus.WASTED, windowStart), YearMonth.from(windowStart)),
+                fillMissingMonths(repository.monthlyWaste(windowStart.getYear() * 100 + windowStart.getMonthValue()),
+                        YearMonth.from(windowStart)),
                 byCategory,
                 insight(byCategory));
     }

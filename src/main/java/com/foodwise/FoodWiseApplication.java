@@ -1,30 +1,20 @@
 package com.foodwise;
 
-import com.vaadin.flow.component.page.AppShellConfigurator;
-import com.vaadin.flow.server.AppShellSettings;
-import com.vaadin.flow.theme.Theme;
-import org.springframework.boot.SpringApplication;
+import javafx.application.Application;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
- * Entry point. Run with {@code ./mvnw} and open http://localhost:8080.
- * The theme lives in src/main/frontend/themes/foodwise.
+ * Entry point. Run with {@code ./mvnw} (or double-click the packaged app).
+ * This class only holds the Spring configuration; the window is opened by {@link FoodWiseFx},
+ * which starts Spring itself. Keeping {@code main} outside the JavaFX Application class lets
+ * the app start from a plain fat jar without JavaFX module flags.
  */
 @SpringBootApplication
 @EnableScheduling
-@Theme("foodwise")
-public class FoodWiseApplication implements AppShellConfigurator {
+public class FoodWiseApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(FoodWiseApplication.class, args);
-    }
-
-    @Override
-    public void configurePage(AppShellSettings settings) {
-        settings.addLink("preconnect", "https://fonts.googleapis.com");
-        settings.addLink("stylesheet",
-                "https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap");
-        settings.addLink("icon", "icons/leaf.svg");
+        Application.launch(FoodWiseFx.class, args);
     }
 }

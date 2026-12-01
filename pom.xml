@@ -15,31 +15,44 @@
     <artifactId>foodwise</artifactId>
     <version>1.0.0</version>
     <name>FoodWise</name>
-    <description>Smart food expiry and waste predictor (Spring Boot + Vaadin + SQL)</description>
+    <description>Smart food expiry and waste predictor: a JavaFX desktop app (Java 21, Spring Boot, SQL)</description>
 
     <properties>
         <java.version>21</java.version>
-        <!-- 24.8 is the last free (Apache 2.0) Vaadin 24 release; 24.9+ needs a commercial licence. Upgrade path: Vaadin 25 + Spring Boot 4. -->
-        <vaadin.version>24.8.17</vaadin.version>
+        <javafx.version>21.0.13</javafx.version>
     </properties>
 
-    <dependencyManagement>
-        <dependencies>
-            <dependency>
-                <groupId>com.vaadin</groupId>
-                <artifactId>vaadin-bom</artifactId>
-                <version>${vaadin.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-        </dependencies>
-    </dependencyManagement>
-
     <dependencies>
-        <!-- UI: the whole frontend is written in Java with Vaadin Flow -->
+        <!-- UI: JavaFX desktop windows, every screen written in Java -->
         <dependency>
-            <groupId>com.vaadin</groupId>
-            <artifactId>vaadin-spring-boot-starter</artifactId>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-controls</artifactId>
+            <version>${javafx.version}</version>
+        </dependency>
+        <!-- Windows copies of the JavaFX native libraries, so a jar built on a Mac also runs on Windows -->
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-base</artifactId>
+            <version>${javafx.version}</version>
+            <classifier>win</classifier>
+        </dependency>
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-graphics</artifactId>
+            <version>${javafx.version}</version>
+            <classifier>win</classifier>
+        </dependency>
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-controls</artifactId>
+            <version>${javafx.version}</version>
+            <classifier>win</classifier>
+        </dependency>
+
+        <!-- Spring Boot core: dependency injection, transactions, the daily scheduler -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
         </dependency>
 
         <!-- SQL access: JPA/Hibernate + Bean Validation -->
@@ -62,7 +75,7 @@
             <artifactId>flyway-mysql</artifactId>
         </dependency>
 
-        <!-- SQL databases: H2 for zero-setup dev, MySQL for the demo -->
+        <!-- SQL databases: H2 (written in Java, stored in a file, works offline); MySQL optional -->
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
@@ -76,18 +89,15 @@
 
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-devtools</artifactId>
-            <optional>true</optional>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
 
     <build>
+        <!-- ./mvnw  -> starts the desktop app -->
         <defaultGoal>spring-boot:run</defaultGoal>
+        <finalName>foodwise</finalName>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
@@ -95,40 +105,4 @@
             </plugin>
         </plugins>
     </build>
-
-    <profiles>
-        <!-- ./mvnw -Pproduction package  -> optimized jar with a pre-built frontend -->
-        <profile>
-            <id>production</id>
-            <dependencies>
-                <dependency>
-                    <groupId>com.vaadin</groupId>
-                    <artifactId>vaadin-core</artifactId>
-                    <exclusions>
-                        <exclusion>
-                            <groupId>com.vaadin</groupId>
-                            <artifactId>vaadin-dev</artifactId>
-                        </exclusion>
-                    </exclusions>
-                </dependency>
-            </dependencies>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>com.vaadin</groupId>
-                        <artifactId>vaadin-maven-plugin</artifactId>
-                        <version>${vaadin.version}</version>
-                        <executions>
-                            <execution>
-                                <goals>
-                                    <goal>prepare-frontend</goal>
-                                    <goal>build-frontend</goal>
-                                </goals>
-                            </execution>
-                        </executions>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-    </profiles>
 </project>

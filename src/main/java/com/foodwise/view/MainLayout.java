@@ -1,174 +1,311 @@
 package com.foodwise.view;
 
+import com.foodwise.entity.AppUser;
+import com.foodwise.entity.CookLog;
 import com.foodwise.entity.FoodItem;
 import com.foodwise.entity.Notification;
 import com.foodwise.entity.Urgency;
 import com.foodwise.service.FoodItemService;
 import com.foodwise.service.NotificationService;
+import com.foodwise.service.PriorityService;
+import com.foodwise.service.RecipeMatch;
+import com.foodwise.service.RecipeService;
+import com.foodwise.service.StatsService;
+import com.foodwise.view.components.AppDialog;
 import com.foodwise.view.components.ItemFormDialog;
+import com.foodwise.view.components.RecipeDetailDialog;
+import com.foodwise.view.components.Theme;
+import com.foodwise.view.components.Toasts;
 import com.foodwise.view.components.Ui;
-import com.vaadin.flow.component.Component;
-import com.vaadin.flow.component.HasElement;
-import com.vaadin.flow.component.button.Button;
-import com.vaadin.flow.component.button.ButtonVariant;
-import com.vaadin.flow.component.dialog.Dialog;
-import com.vaadin.flow.component.html.Div;
-import com.vaadin.flow.component.html.Header;
-import com.vaadin.flow.component.html.Main;
-import com.vaadin.flow.component.html.NativeButton;
-import com.vaadin.flow.component.html.Nav;
-import com.vaadin.flow.component.html.Span;
-import com.vaadin.flow.router.AfterNavigationEvent;
-import com.vaadin.flow.router.AfterNavigationObserver;
-import com.vaadin.flow.router.HighlightConditions;
-import com.vaadin.flow.router.RouterLayout;
-import com.vaadin.flow.router.RouterLink;
+import jakarta.validation.Validator;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.scene.text.FontWeight;
+import javafx.stage.Window;
+import org.springframework.context.annotation.Scope;
+import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /**
- * App shell: brand, navigation (top pill bar on desktop, dark bottom bar on phones),
- * the "+" add-item button and the notification bell.
+ * The main window after sign-in: header (brand, navigation, "+" button, alerts bell, user),
+ * the current screen, and toasts on top. Also holds the actions several screens share
+ * (add/edit an item, mark eaten or wasted with Undo, cook a recipe).
+ * A new instance is made for every sign-in (prototype scope).
  */
-public class MainLayout extends Div implements RouterLayout, AfterNavigationObserver {
+@Component
+@Scope("prototype")
+public class MainLayout extends StackPane {
+
+    /** The screens reachable from the navigation bar. */
+    public enum Page {
+        HOME("Home", "house"),
+        PANTRY("Pantry", "refrigerator"),
+        RECIPES("Recipes", "chef-hat"),
+        STATS("Stats", "chart-column");
+
+        final String label;
+        final String icon;
+
+        Page(String label, String icon) {
+            this.label = label;
+            this.icon = icon;
+        }
+    }
 
     private static final DateTimeFormatter ALERT_TIME = DateTimeFormatter.ofPattern("d MMM, h:mm a");
 
     private final FoodItemService foodItems;
+    private final PriorityService priority;
+    private final RecipeService recipes;
+    private final StatsService stats;
     private final NotificationService notifications;
-    private final Main content = new Main();
-    private final NativeButton bell = new NativeButton();
-    private final Span bellBadge = new Span();
-    private HasElement currentView;
+    private final TrayNotifier tray;
+    private final Validator validator;
 
-    public MainLayout(FoodItemService foodItems, NotificationService notifications) {
+    private final HBox nav = new HBox(4);
+    private final StackPane content = new StackPane();
+    private final Toasts toasts = new Toasts();
+    private final Button bell = Ui.iconButton("bell", "Expiry alerts", this::openAlerts);
+    private final Label bellBadge = Ui.pill("", Theme.DANGER, Color.WHITE);
+    private final Label userName = Ui.text("", Theme.TEXT_S, FontWeight.BOLD, Theme.INK);
+
+    {
+        userName.setWrapText(false);
+    }
+
+    private AppUser user;
+    private Runnable onLogout;
+    private Page page;
+    private Screen current;
+
+    public MainLayout(FoodItemService foodItems, PriorityService priority, RecipeService recipes,
+                      StatsService stats, NotificationService notifications, TrayNotifier tray, Validator validator) {
         this.foodItems = foodItems;
+        this.priority = priority;
+        this.recipes = recipes;
+        this.stats = stats;
         this.notifications = notifications;
-        addClassName("fw-shell");
+        this.tray = tray;
+        this.validator = validator;
 
-        RouterLink brand = new RouterLink("", DashboardView.class);
-        Span mark = new Span(Ui.icon("leaf"));
-        mark.addClassName("fw-brand-mark");
-        brand.add(mark, new Span("FoodWise"));
-        brand.addClassName("fw-brand");
-        brand.getElement().setAttribute("aria-label", "FoodWise home");
+        BorderPane frame = new BorderPane(content);
+        frame.setTop(header());
+        frame.setBackground(Theme.fill(Theme.BG, 0));
+        getChildren().addAll(frame, toasts);
+        StackPane.setAlignment(toasts, Pos.TOP_RIGHT);
+    }
 
-        NativeButton add = new NativeButton();
-        add.add(Ui.icon("plus", "l"));
-        add.addClassName("fw-nav-add");
-        add.getElement().setAttribute("aria-label", "Add food item");
-        add.getElement().setAttribute("title", "Add food item");
-        add.addClickListener(e -> openAddItem());
-
-        Nav nav = new Nav(
-                link("Home", "house", DashboardView.class),
-                link("Pantry", "refrigerator", PantryView.class),
-                add,
-                link("Recipes", "chef-hat", RecipesView.class),
-                link("Stats", "chart-column", StatsView.class));
-        nav.addClassName("fw-nav");
-        nav.getElement().setAttribute("aria-label", "Main");
-
-        bell.add(Ui.icon("bell"), bellBadge);
-        bell.addClassName("fw-icon-btn");
-        bellBadge.addClassName("fw-bell-badge");
-        bell.addClickListener(e -> openAlerts());
-        Div actions = new Div(bell);
-        actions.addClassName("fw-header-actions");
-
-        Header header = new Header(brand, nav, actions);
-        header.addClassName("fw-header");
-        content.addClassName("fw-content");
-        add(header, content);
-
+    /** Shows the app for this user, starting on Home. {@code onLogout} returns to the sign-in screen. */
+    public void open(AppUser user, Runnable onLogout) {
+        this.user = user;
+        this.onLogout = onLogout;
+        userName.setText(user.getDisplayName());
+        tray.setOnAlert(this::updateBell);
+        navigate(Page.HOME);
         long unread = notifications.unreadCount();
         if (unread > 0) {
-            Ui.warningToast("You have " + unread + " expiry alert" + (unread == 1 ? "" : "s") + ". Tap the bell to see them.");
+            toasts.warning("You have " + unread + " expiry alert" + (unread == 1 ? "" : "s") + ". Click the bell to see them.");
         }
     }
 
-    @Override
-    public void showRouterLayoutContent(HasElement view) {
-        currentView = view;
-        content.getElement().removeAllChildren();
-        content.getElement().appendChild(view.getElement());
+    public AppUser user() {
+        return user;
     }
 
-    @Override
-    public void afterNavigation(AfterNavigationEvent event) {
+    public Toasts toasts() {
+        return toasts;
+    }
+
+    public void navigate(Page target) {
+        page = target;
+        current = switch (target) {
+            case HOME -> new DashboardView(this, foodItems, priority, recipes, stats);
+            case PANTRY -> new PantryView(this, foodItems);
+            case RECIPES -> new RecipesView(this, recipes);
+            case STATS -> new StatsView(this, stats);
+        };
+        StackPane centered = new StackPane(current);
+        centered.setAlignment(Pos.TOP_CENTER);
+        content.getChildren().setAll(Ui.scroll(centered, Theme.BG));
+        drawNav();
         updateBell();
     }
 
-    private RouterLink link(String label, String iconName, Class<? extends Component> view) {
-        Span text = new Span(label);
-        text.addClassName("fw-nav-label");
-        RouterLink link = new RouterLink("", view);
-        link.add(Ui.icon(iconName), text);
-        link.setHighlightCondition(HighlightConditions.sameLocation());
-        link.getElement().setAttribute("aria-label", label);
-        link.getElement().setAttribute("title", label);
-        return link;
+    /** Reload the visible screen after data changed (e.g. an item was added from the header). */
+    public void refreshCurrentView() {
+        current.refresh();
+        updateBell();
     }
 
-    private void openAddItem() {
-        new ItemFormDialog(new FoodItem(), item -> {
-            FoodItem saved = foodItems.save(item);
+    // ---------- actions shared by several screens ----------
+
+    /** Add (item without id) or edit form. Saves, tells the user, and refreshes the screen. */
+    public void openItemForm(FoodItem item) {
+        boolean isNew = item.getId() == null;
+        new ItemFormDialog(window(), item, validator, edited -> {
+            FoodItem saved = foodItems.save(edited);
             long days = saved.daysLeft(LocalDate.now());
-            if (days <= NotificationService.ALERT_DAYS) {
-                Ui.warningToast("Added " + saved.getName() + ". Heads up: it " + Urgency.describe(days).toLowerCase() + "!");
+            if (!isNew) {
+                toasts.show("Saved " + saved.getName());
+            } else if (days <= NotificationService.ALERT_DAYS) {
+                toasts.warning("Added " + saved.getName() + ". Heads up: it " + Urgency.describe(days).toLowerCase() + "!");
             } else {
-                Ui.toast("Added " + saved.getName() + " to your pantry");
+                toasts.show("Added " + saved.getName() + " to your pantry");
             }
             refreshCurrentView();
-        }).open();
+        }).show();
     }
 
-    private void openAlerts() {
-        Dialog dialog = new Dialog();
-        dialog.setHeaderTitle("Expiry alerts");
-        dialog.setWidth("min(440px, 96vw)");
-        List<Notification> latest = notifications.latest();
-        if (latest.isEmpty()) {
-            dialog.add(new Span("No alerts yet. We'll let you know when something is about to expire."));
-        }
-        for (Notification n : latest) {
-            Span text = new Span(n.getMessage());
-            text.addClassName("fw-alert-text");
-            Span time = new Span(n.getCreatedAt().format(ALERT_TIME));
-            time.addClassName("fw-alert-time");
-            Div body = new Div(text, new Div(time));
-            Div row = new Div(Ui.icon("clock"), body);
-            row.addClassName("fw-alert");
-            if (!n.isRead()) row.addClassName("unread");
-            dialog.add(row);
-        }
-        Button markRead = new Button("Mark all as read", e -> {
-            notifications.markAllRead();
-            updateBell();
-            dialog.close();
+    public void markEaten(FoodItem item) {
+        foodItems.markConsumed(item);
+        undoable(item.getName() + " marked as eaten", item);
+    }
+
+    public void markWasted(FoodItem item) {
+        foodItems.markWasted(item);
+        undoable(item.getName() + " marked as wasted", item);
+    }
+
+    private void undoable(String message, FoodItem item) {
+        refreshCurrentView();
+        toasts.undo(message, () -> {
+            foodItems.restore(List.of(item));
+            refreshCurrentView();
         });
-        markRead.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
-        markRead.setEnabled(notifications.unreadCount() > 0);
-        Button close = new Button("Close", e -> dialog.close());
-        close.addThemeVariants(ButtonVariant.LUMO_TERTIARY);
-        dialog.getFooter().add(close, markRead);
-        dialog.open();
+    }
+
+    /** Recipe details; "Cook this" marks the used pantry items as eaten, with Undo. */
+    public void openRecipe(RecipeMatch match) {
+        LocalDate today = LocalDate.now();
+        new RecipeDetailDialog(window(), match, today, () -> {
+            CookLog cooked = recipes.cook(match, today);
+            refreshCurrentView();
+            toasts.undo("Enjoy! " + match.usedItems().size() + " item(s) marked as eaten", () -> {
+                recipes.uncook(cooked);
+                refreshCurrentView();
+            });
+        }).show();
+    }
+
+    // ---------- header ----------
+
+    private HBox header() {
+        Button brand = new Button();
+        brand.setGraphic(LoginView.brand());
+        brand.setAccessibleText("FoodWise home");
+        brand.setOnAction(e -> navigate(Page.HOME));
+        Ui.paint(brand, Color.TRANSPARENT, Color.TRANSPARENT, Theme.INK, null, Theme.RADIUS_S);
+        brand.setPadding(new Insets(0, 6, 0, 0));
+        brand.setMinWidth(Button.USE_PREF_SIZE);
+
+        nav.setAlignment(Pos.CENTER);
+        nav.setMinWidth(HBox.USE_PREF_SIZE);
+        nav.setPadding(new Insets(5));
+        nav.setBackground(Theme.fill(Theme.DARK, Theme.PILL));
+        nav.setAccessibleText("Main navigation");
+
+        StackPane bellBox = new StackPane(bell, bellBadge);
+        bellBox.setMaxSize(StackPane.USE_PREF_SIZE, StackPane.USE_PREF_SIZE);
+        StackPane.setAlignment(bellBadge, Pos.TOP_RIGHT);
+        bellBadge.setPadding(new Insets(1, 6, 1, 6));
+        bellBadge.setMouseTransparent(true);
+
+        HBox userChip = new HBox(8, Ui.avatar(Ui.icon("user", 16, Theme.INK), 32, Theme.SURFACE_2), userName);
+        userChip.setAlignment(Pos.CENTER_LEFT);
+        Button logout = Ui.iconButton("log-out", "Sign out", () -> {
+            tray.setOnAlert(null);
+            onLogout.run();
+        });
+
+        HBox right = new HBox(6, bellBox, userChip, logout);
+        right.setAlignment(Pos.CENTER_RIGHT);
+        right.setMinWidth(HBox.USE_PREF_SIZE);
+
+        HBox header = new HBox(16, brand, Ui.spacer(), nav, Ui.spacer(), right);
+        header.setAlignment(Pos.CENTER);
+        header.setFillHeight(false);
+        header.setPadding(new Insets(14, 28, 14, 28));
+        // On narrow windows (e.g. a laptop at 125% scaling) drop the name to keep the navigation readable.
+        userName.visibleProperty().bind(header.widthProperty().greaterThan(1100));
+        userName.managedProperty().bind(userName.visibleProperty());
+        return header;
+    }
+
+    private void drawNav() {
+        nav.getChildren().clear();
+        for (Page p : Page.values()) {
+            if (p == Page.RECIPES) {
+                Button add = Ui.iconButton("plus", "Add food item", () -> openItemForm(new FoodItem()));
+                add.setGraphic(Ui.icon("plus", 22, Theme.INK));
+                Ui.paint(add, Theme.ACCENT, Color.web("#ee8448"), Theme.INK, null, Theme.PILL);
+                HBox.setMargin(add, new Insets(0, 6, 0, 6));
+                nav.getChildren().add(add);
+            }
+            boolean active = p == page;
+            Button link = new Button(p.label);
+            link.setGraphic(Ui.icon(p.icon, 18, active ? Theme.INK : Theme.ON_DARK_2));
+            link.setGraphicTextGap(8);
+            link.setFont(Theme.font(FontWeight.BOLD, Theme.TEXT_S + 1));
+            link.setPadding(new Insets(0, 18, 0, 16));
+            link.setMinWidth(Button.USE_PREF_SIZE);
+            link.setAccessibleText(p.label + (active ? ", current page" : ""));
+            link.setOnAction(e -> navigate(p));
+            Ui.paint(link, active ? Theme.SURFACE : Color.TRANSPARENT,
+                    active ? Theme.SURFACE : Color.web("#ffffff", 0.08),
+                    active ? Theme.INK : Theme.ON_DARK_2, null, Theme.PILL);
+            nav.getChildren().add(link);
+        }
     }
 
     private void updateBell() {
         long unread = notifications.unreadCount();
-        bellBadge.setText(unread > 0 ? String.valueOf(unread) : "");
-        bell.getElement().setAttribute("aria-label", "Expiry alerts, " + unread + " unread");
-        bell.getElement().setAttribute("title", "Expiry alerts");
+        bellBadge.setText(String.valueOf(unread));
+        bellBadge.setVisible(unread > 0);
+        bell.setAccessibleText("Expiry alerts, " + unread + " unread");
     }
 
-    /** Reload the visible screen after the layout changed data (e.g. added an item). */
-    void refreshCurrentView() {
-        if (currentView instanceof Refreshable refreshable) {
-            refreshable.refresh();
+    private void openAlerts() {
+        AppDialog dialog = new AppDialog(window(), "Expiry alerts", 460);
+        List<Notification> latest = notifications.latest();
+        if (latest.isEmpty()) {
+            dialog.addContent(Ui.muted("No alerts yet. We'll let you know when something is about to expire."));
         }
-        updateBell();
+        for (Notification n : latest) {
+            boolean unread = !n.isRead();
+            VBox text = new VBox(2, Ui.text(n.getMessage(), Theme.TEXT_M - 1,
+                    unread ? FontWeight.BOLD : FontWeight.NORMAL, Theme.INK), Ui.muted(n.getCreatedAt().format(ALERT_TIME)));
+            HBox row = new HBox(12, Ui.avatar(Ui.icon("clock", 18, unread ? Theme.ACCENT_TEXT : Theme.INK_2), 36,
+                    unread ? Theme.ACCENT_SOFT : Theme.SURFACE_2), text, Ui.spacer());
+            if (unread) {
+                row.getChildren().add(Ui.pill("New", Theme.ACCENT_SOFT, Theme.ACCENT_TEXT));
+            }
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.setPadding(new Insets(10, 12, 10, 12));
+            row.setBackground(Theme.fill(unread ? Theme.BG : Theme.SURFACE, Theme.RADIUS_M));
+            dialog.addContent(row);
+        }
+        Button close = Ui.ghost("Close", null, dialog::close);
+        Button markRead = Ui.primary("Mark all as read", "check", () -> {
+            notifications.markAllRead();
+            updateBell();
+            dialog.close();
+        });
+        markRead.setDisable(notifications.unreadCount() == 0);
+        dialog.addButtons(close, markRead);
+        dialog.show();
+    }
+
+    private Window window() {
+        return getScene().getWindow();
     }
 }
