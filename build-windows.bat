@@ -14,8 +14,8 @@ if exist dist\FoodWise rmdir /s /q dist\FoodWise
 mkdir target\package
 copy /y target\foodwise.jar target\package\ >nul || goto :fail
 "%JPACKAGE%" --type app-image --input target\package --main-jar foodwise.jar ^
-  --name FoodWise --app-version 1.0 --vendor FoodWise --dest dist || goto :fail
-
+  --name FoodWise --app-version 1.0 --vendor FoodWise --dest dist ^
+  --java-options "-Dspring.profiles.active=mysql" || goto :fail
 echo.
 echo Done. Start it with dist\FoodWise\FoodWise.exe
 echo To use another PC, copy the whole dist\FoodWise folder; it needs no Java install.
